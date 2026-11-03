@@ -1,8 +1,28 @@
-import { actions, nutrientsFor, useStore } from '../lib/store'
+import { useState } from 'react'
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { actions, diaryOrder, nutrientsFor, useStore } from '../lib/store'
 import { addDays, dayLabel } from '../lib/dates'
 import BarcodeIcon from '../components/BarcodeIcon'
 import GoalsCard from '../components/GoalsCard'
 import { MACROS, MEALS, type DiaryEntry, type Meal } from '../types'
+
+type Layout = Record<Meal, string[]>
+const isMeal = (id: string): id is Meal => MEALS.some((m) => m.id === id)
 
 interface Props {
   date: string
@@ -15,6 +35,74 @@ interface Props {
 export default function DiaryPage({ date, onChangeDate, onAddFood, onScanFood, onEditEntry }: Props) {
   const { diary, settings } = useStore()
   const entries = diary.filter((e) => e.date === date)
+  const byId = new Map(entries.map((e) => [e.id, e]))
+
+  // Drag and drop: while dragging, `dragLayout` holds where each entry would land.
+  const saved = Object.fromEntries(
+    MEALS.map((m) => [
+      m.id,
+      entries
+        .filter((e) => e.meal === m.id)
+        .sort((a, b) => diaryOrder(a) - diaryOrder(b))
+        .map((e) => e.id),
+    ]),
+  ) as Layout
+  const [dragLayout, setDragLayout] = useState<Layout | null>(null)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const layout = dragLayout ?? saved
+  const mealOf = (id: string, l: Layout): Meal | undefined => (isMeal(id) ? id : MEALS.find((m) => l[m.id].includes(id))?.id)
+
+  const sensors = useSensors(
+    // Mouse: drag after moving a few pixels, so a click still opens the entry.
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Touch: hold for a moment, so scrolling and tapping keep working.
+    useSensor(TouchSensor, { activationConstraint: { delay: 280, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  function onDragStart(e: DragStartEvent) {
+    setActiveId(String(e.active.id))
+    setDragLayout(saved)
+    navigator.vibrate?.(30)
+  }
+
+  /** Puts the dragged entry before or after the entry it's over, by which half it's on. */
+  function place(l: Layout, { active, over }: DragOverEvent | DragEndEvent): Layout {
+    const id = String(active.id)
+    const from = mealOf(id, l)
+    const to = over && mealOf(String(over.id), l)
+    if (!from || !to || !over || over.id === active.id) return l
+    const target = l[to].filter((x) => x !== id)
+    const overIndex = target.indexOf(String(over.id))
+    const dragged = active.rect.current.translated
+    const below = dragged && dragged.top + dragged.height / 2 > over.rect.top + over.rect.height / 2
+    const index = overIndex < 0 ? target.length : overIndex + (below ? 1 : 0)
+    const next = { ...l, [from]: l[from].filter((x) => x !== id) }
+    next[to] = [...target.slice(0, index), id, ...target.slice(index)]
+    return next
+  }
+
+  // Moving across meals happens while dragging, so the target meal opens a gap for it.
+  function onDragOver(e: DragOverEvent) {
+    if (!e.over || !dragLayout) return
+    const from = mealOf(String(e.active.id), dragLayout)
+    const to = mealOf(String(e.over.id), dragLayout)
+    if (from && to && from !== to) setDragLayout(place(dragLayout, e))
+  }
+
+  function onDragEnd(e: DragEndEvent) {
+    const final = place(dragLayout ?? saved, e)
+    // Save positions only for meals whose content or order changed.
+    const changed = MEALS.filter((m) => final[m.id].join() !== saved[m.id].join())
+    actions.arrangeDiary(changed.flatMap((m) => final[m.id].map((entryId, order) => ({ id: entryId, meal: m.id, order }))))
+    setDragLayout(null)
+    setActiveId(null)
+  }
+
+  function onDragCancel() {
+    setDragLayout(null)
+    setActiveId(null)
+  }
 
   const totals = entries.reduce(
     (acc, e) => {
@@ -85,47 +173,122 @@ export default function DiaryPage({ date, onChangeDate, onAddFood, onScanFood, o
         </div>
       </section>
 
-      {MEALS.map((meal) => {
-        const mealEntries = entries.filter((e) => e.meal === meal.id)
-        const mealKcal = mealEntries.reduce((s, e) => s + nutrientsFor(e.food, e.grams).kcal, 0)
-        return (
-          <section key={meal.id} className="card meal">
-            <div className="meal-header">
-              <h3>{meal.label}</h3>
-              <span className="meal-kcal">{Math.round(mealKcal)}</span>
-            </div>
-            {mealEntries.map((e) => (
-              <div key={e.id} className="entry">
-                <button className="entry-main" onClick={() => onEditEntry(e)}>
-                  <span className="entry-name">{e.food.name}</span>
-                  <small>
-                    {e.food.brand ? `${e.food.brand}, ` : ''}
-                    {e.grams} g
-                  </small>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={onDragCancel}
+      >
+        {MEALS.map((meal) => {
+          const mealEntries = layout[meal.id].map((id) => byId.get(id)!).filter(Boolean)
+          const mealKcal = mealEntries.reduce((s, e) => s + nutrientsFor(e.food, e.grams).kcal, 0)
+          return (
+            <MealCard key={meal.id} meal={meal.id} dragging={activeId !== null}>
+              <div className="meal-header">
+                <h3>{meal.label}</h3>
+                <span className="meal-kcal">{Math.round(mealKcal)}</span>
+              </div>
+              <SortableContext items={layout[meal.id]} strategy={verticalListSortingStrategy}>
+                {mealEntries.map((e) => (
+                  <SortableEntry key={e.id} entry={e} onEdit={() => onEditEntry(e)} />
+                ))}
+              </SortableContext>
+              <div className="meal-footer">
+                <button className="link add" onClick={() => onAddFood(meal.id)}>
+                  + Agregar alimento
                 </button>
-                <span className="entry-kcal">{Math.round(nutrientsFor(e.food, e.grams).kcal)}</span>
-                <button className="icon-btn danger" aria-label="Eliminar" onClick={() => actions.removeDiaryEntry(e.id)}>
-                  ×
+                <button
+                  className="scan-shortcut"
+                  onClick={() => onScanFood(meal.id)}
+                  aria-label={`Escanear código de barras para ${meal.label}`}
+                >
+                  <BarcodeIcon size={18} />
                 </button>
               </div>
-            ))}
-            <div className="meal-footer">
-              <button className="link add" onClick={() => onAddFood(meal.id)}>
-                + Agregar alimento
-              </button>
-              <button
-                className="scan-shortcut"
-                onClick={() => onScanFood(meal.id)}
-                aria-label={`Escanear código de barras para ${meal.label}`}
-              >
-                <BarcodeIcon size={18} />
-              </button>
-            </div>
-          </section>
-        )
-      })}
+            </MealCard>
+          )
+        })}
+        <DragOverlay>{activeId && byId.get(activeId) ? <EntryRow entry={byId.get(activeId)!} overlay /> : null}</DragOverlay>
+      </DndContext>
 
       <GoalsCard />
+    </div>
+  )
+}
+
+/** A meal card that also accepts drops, so an empty meal can receive entries. */
+function MealCard({ meal, dragging, children }: { meal: Meal; dragging: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: meal })
+  return (
+    <section ref={setNodeRef} className={`card meal${dragging ? ' drop-target' : ''}${isOver ? ' over' : ''}`}>
+      {children}
+    </section>
+  )
+}
+
+function SortableEntry({ entry, onEdit }: { entry: DiaryEntry; onEdit: () => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: entry.id })
+  return (
+    <EntryRow
+      entry={entry}
+      onEdit={onEdit}
+      rowRef={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      placeholder={isDragging}
+      dragProps={{ ...attributes, ...listeners }}
+    />
+  )
+}
+
+function EntryRow({
+  entry: e,
+  onEdit,
+  rowRef,
+  style,
+  placeholder,
+  overlay,
+  dragProps,
+}: {
+  entry: DiaryEntry
+  onEdit?: () => void
+  rowRef?: (el: HTMLElement | null) => void
+  style?: React.CSSProperties
+  placeholder?: boolean
+  overlay?: boolean
+  dragProps?: React.HTMLAttributes<HTMLElement>
+}) {
+  return (
+    <div
+      ref={rowRef}
+      style={style}
+      className={`entry draggable${placeholder ? ' placeholder' : ''}${overlay ? ' overlay' : ''}`}
+      {...dragProps}
+      aria-roledescription="alimento movible"
+      onContextMenu={(ev) => ev.preventDefault()}
+    >
+      <span className="grip" aria-hidden>
+        <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor">
+          <circle cx="2" cy="2" r="1.5" />
+          <circle cx="8" cy="2" r="1.5" />
+          <circle cx="2" cy="8" r="1.5" />
+          <circle cx="8" cy="8" r="1.5" />
+          <circle cx="2" cy="14" r="1.5" />
+          <circle cx="8" cy="14" r="1.5" />
+        </svg>
+      </span>
+      <button className="entry-main" onClick={onEdit}>
+        <span className="entry-name">{e.food.name}</span>
+        <small>
+          {e.food.brand ? `${e.food.brand}, ` : ''}
+          {e.grams} g
+        </small>
+      </button>
+      <span className="entry-kcal">{Math.round(nutrientsFor(e.food, e.grams).kcal)}</span>
+      <button className="icon-btn danger" aria-label="Eliminar" onClick={() => actions.removeDiaryEntry(e.id)}>
+        ×
+      </button>
     </div>
   )
 }

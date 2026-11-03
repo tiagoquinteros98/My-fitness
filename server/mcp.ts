@@ -68,7 +68,9 @@ function daySummary(state: AppState, date: string): string {
   const totals = { kcal: 0, carbs: 0, fat: 0, protein: 0 }
   const lines: string[] = [`Día ${date}`]
   for (const meal of MEALS) {
-    const mealEntries = entries.filter((e) => e.meal === meal.id)
+    const mealEntries = entries
+      .filter((e) => e.meal === meal.id)
+      .sort((a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0))
     if (!mealEntries.length) continue
     lines.push(`\n${meal.label}:`)
     for (const e of mealEntries) {

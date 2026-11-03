@@ -36,6 +36,8 @@ export interface DiaryEntry {
   grams: number
   /** ms since epoch; orders entries and "recent foods". */
   createdAt?: number
+  /** Position within its meal after a manual reorder; unset entries go after, by createdAt. */
+  order?: number
 }
 
 export interface WeightEntry {

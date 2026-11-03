@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { AppState, DiaryEntry, Food, Op, Settings, WorkoutSession, WorkoutSet } from '../types'
+import type { AppState, DiaryEntry, Food, Meal, Op, Settings, WorkoutSession, WorkoutSet } from '../types'
 import { normalize } from './nutrition'
 
 // The server (/api/state, backed by Redis) is the source of truth, so Claude can log food
@@ -197,7 +197,19 @@ export const actions = {
   },
   updateDiaryEntry(id: string, patch: Partial<DiaryEntry>) {
     const entry = state.diary.find((e) => e.id === id)
-    if (entry) dispatch({ type: 'putDiary', entry: { ...entry, ...patch } })
+    if (!entry) return
+    // Changing the meal from the edit screen puts the entry at the end of its new meal.
+    const order = patch.meal && patch.meal !== entry.meal && !('order' in patch) ? undefined : entry.order
+    dispatch({ type: 'putDiary', entry: { ...entry, order, ...patch } })
+  },
+  /** Applies a drag-and-drop result: each entry's (possibly new) meal and position. */
+  arrangeDiary(layout: { id: string; meal: Meal; order: number }[]) {
+    for (const { id, meal, order } of layout) {
+      const entry = state.diary.find((e) => e.id === id)
+      if (entry && (entry.meal !== meal || entry.order !== order)) {
+        dispatch({ type: 'putDiary', entry: { ...entry, meal, order } })
+      }
+    }
   },
   removeDiaryEntry(id: string) {
     dispatch({ type: 'deleteDiary', id })
@@ -327,3 +339,6 @@ export function searchMyFoods(s: AppState, query: string): MyFood[] {
     })
     .sort((a, b) => b.timesLogged - a.timesLogged || b.lastUsed - a.lastUsed)
 }
+
+/** Sort key for entries within a meal: manual position first, then the time they were added. */
+export const diaryOrder = (e: DiaryEntry) => e.order ?? e.createdAt ?? 0
