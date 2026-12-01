@@ -1211,3 +1211,45 @@ button.vid {
 .meal.drop-target.over {
   box-shadow: 0 0 0 2px var(--blue);
 }
+
+/* --- Delete routine --- */
+.danger-link {
+  align-self: center;
+  color: var(--red);
+}
+.btn.danger {
+  background: var(--red);
+}
+.btn.danger:hover {
+  background: #b91c1c;
+}
+.sheet h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 0.9rem;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  accent-color: var(--red);
+}
+.dialog-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.empty-routine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.empty-routine h3 {
+  margin: 0;
+}

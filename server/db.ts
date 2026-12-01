@@ -92,7 +92,7 @@ export async function applyOps(ops: Op[]): Promise<void> {
         if (foods.length) p.hset(KEYS.foods, Object.fromEntries(foods.map((f) => [f.id, f])))
         if (state.weights.length) p.hset(KEYS.weights, Object.fromEntries(state.weights.map((w) => [w.date, w])))
         if (state.workouts?.length) p.hset(KEYS.workouts, Object.fromEntries(state.workouts.map((w) => [w.id, w])))
-        if (state.routine?.length) p.set(KEYS.routine, state.routine)
+        if (state.routine) p.set(KEYS.routine, state.routine)
         p.set(KEYS.settings, { ...DEFAULT_SETTINGS, ...state.settings })
         break
       }

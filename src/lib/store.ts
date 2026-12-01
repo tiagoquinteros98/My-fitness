@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { AppState, DiaryEntry, Food, Meal, Op, Settings, WorkoutSession, WorkoutSet } from '../types'
 import { normalize } from './nutrition'
+import { DEFAULT_ROUTINE } from './routine'
 
 // The server (/api/state, backed by Redis) is the source of truth, so Claude can log food
 // through the MCP endpoint. The browser keeps a localStorage copy to open instantly and work
@@ -233,6 +234,14 @@ export const actions = {
   /** Current copy of a workout session (fresh, not from a past render). */
   getWorkout(id: string): WorkoutSession | undefined {
     return state.workouts.find((w) => w.id === id)
+  },
+  /** Deletes the routine (it can be restored or rebuilt); optionally also every logged session. */
+  deleteRoutine(withHistory: boolean) {
+    dispatch({ type: 'putRoutine', routine: [] })
+    if (withHistory) for (const w of state.workouts) dispatch({ type: 'deleteWorkout', id: w.id })
+  },
+  restoreDefaultRoutine() {
+    dispatch({ type: 'putRoutine', routine: DEFAULT_ROUTINE })
   },
   saveWorkout(session: WorkoutSession) {
     dispatch({ type: 'putWorkout', session })

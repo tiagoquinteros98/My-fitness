@@ -51,6 +51,7 @@ function TrainView() {
   // Set inputs are uncontrolled; bumping this remounts them empty after "Vaciar día".
   const [resets, setResets] = useState(0)
   const [progressOf, setProgressOf] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const id = sessionId(date, day)
   const session = state.workouts.find((w) => w.id === id)
   const exercises = routineDay?.exercises ?? []
@@ -77,6 +78,8 @@ function TrainView() {
     sets[i] = { kg: sets[i]?.kg ?? 0, reps: sets[i]?.reps ?? 0, [field]: value }
     actions.saveWorkout({ ...current, exercises: { ...current.exercises, [ex.n]: sets } })
   }
+
+  if (!routine.length) return <EmptyRoutine />
 
   return (
     <>
@@ -132,6 +135,11 @@ function TrainView() {
 
       {progressOf && <ExerciseProgressSheet name={progressOf} onClose={() => setProgressOf(null)} />}
 
+      <button className="link danger-link" onClick={() => setConfirmDelete(true)}>
+        Borrar rutina
+      </button>
+      {confirmDelete && <DeleteRoutineDialog sessions={state.workouts.length} onClose={() => setConfirmDelete(false)} />}
+
       <div className="gym-bar">
         <span>
           {done} de {total} series
@@ -150,6 +158,58 @@ function TrainView() {
         </button>
       </div>
     </>
+  )
+}
+
+function EmptyRoutine() {
+  return (
+    <section className="card empty-routine">
+      <h3>No tenés una rutina</h3>
+      <p className="muted small">
+        Pedile a Claude que te arme una nueva (por ejemplo: “armame una rutina de 4 días para hipertrofia”), o volvé a la
+        rutina con la que arrancó la app. Tu historial de series sigue en Progreso.
+      </p>
+      <button className="btn" onClick={() => actions.restoreDefaultRoutine()}>
+        Usar la rutina inicial
+      </button>
+    </section>
+  )
+}
+
+function DeleteRoutineDialog({ sessions, onClose }: { sessions: number; onClose: () => void }) {
+  const [withHistory, setWithHistory] = useState(false)
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="alertdialog" aria-modal="true" aria-label="Borrar rutina" onClick={(e) => e.stopPropagation()}>
+        <h2>¿Borrar la rutina?</h2>
+        <p className="muted small">
+          Se borran todos los días y ejercicios. Después podés volver a la rutina inicial o pedirle a Claude una nueva.
+        </p>
+        {sessions > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={withHistory} onChange={(e) => setWithHistory(e.target.checked)} />
+            <span>
+              Borrar también las series registradas ({sessions === 1 ? '1 sesión' : `${sessions} sesiones`}). Esto no se
+              puede deshacer y perdés el progreso.
+            </span>
+          </label>
+        )}
+        <div className="dialog-actions">
+          <button className="btn ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            className="btn danger"
+            onClick={() => {
+              actions.deleteRoutine(withHistory)
+              onClose()
+            }}
+          >
+            {withHistory ? 'Borrar rutina e historial' : 'Borrar rutina'}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 

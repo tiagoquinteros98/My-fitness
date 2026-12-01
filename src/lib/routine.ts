@@ -46,8 +46,9 @@ export const DEFAULT_ROUTINE: RoutineDay[] = Object.entries(DEFAULT_ROUTINE_BY_D
   exercises,
 }))
 
+/** The user's routine; the original one until it's first edited. An empty list means it was deleted. */
 export function routineOf(state: AppState): RoutineDay[] {
-  return state.routine?.length ? state.routine : DEFAULT_ROUTINE
+  return state.routine ?? DEFAULT_ROUTINE
 }
 
 const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado']

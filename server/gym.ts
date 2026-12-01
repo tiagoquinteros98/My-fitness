@@ -29,6 +29,7 @@ const validSets = (sets: (WorkoutSet | null)[] | undefined) =>
   (sets ?? []).filter((s): s is WorkoutSet => !!s && s.kg >= 0 && s.reps > 0)
 
 function describeRoutine(routine: RoutineDay[]): string {
+  if (!routine.length) return 'La rutina está vacía (fue borrada). Armá una nueva con replace_routine o agregá días con manage_routine_day.'
   const lines: string[] = []
   for (const day of routine) {
     const sets = day.exercises.reduce((a, e) => a + e.s, 0)
@@ -359,6 +360,24 @@ export function registerGymTools(server: McpServer, today: () => string) {
       }))
       await saveRoutine(routine)
       return text(`Rutina reemplazada.\n\n${describeRoutine(routine)}`)
+    },
+  )
+
+  server.registerTool(
+    'delete_routine',
+    {
+      description:
+        'Borra la rutina completa (queda vacía). Por defecto conserva las series registradas para no perder el progreso; con delete_history también las borra. Confirmá con el usuario antes de usarla, y más aún si borra el historial.',
+      inputSchema: { delete_history: z.boolean().default(false).describe('Borrar también todas las sesiones registradas') },
+      annotations: { destructiveHint: true },
+    },
+    async ({ delete_history }) => {
+      const state = await readState()
+      const extra: Op[] = delete_history ? state.workouts.map((w) => ({ type: 'deleteWorkout' as const, id: w.id })) : []
+      await saveRoutine([], extra)
+      return text(
+        `Rutina borrada.${delete_history ? ` También se borraron ${plural(extra.length, 'sesión registrada', 'sesiones registradas')}.` : ' El historial de series se conserva.'}`,
+      )
     },
   )
 
