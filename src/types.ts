@@ -73,6 +73,8 @@ export interface Exercise {
   rir: string
   /** Suggested starting weight, e.g. "22 kg c/u". */
   w: string
+  /** Rest between sets, in seconds; unset means the suggestion from restSeconds(). */
+  rest?: number
 }
 
 export interface RoutineDay {

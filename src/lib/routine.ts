@@ -115,3 +115,20 @@ export function weeklyVolume(routine: RoutineDay[]): { group: string; sets: numb
 export function estimated1RM(set: { kg: number; reps: number }): number {
   return set.kg * (1 + Math.min(set.reps, 12) / 30)
 }
+
+/**
+ * Rest between sets: the exercise's own, else a suggestion from its reps (heavy low-rep work
+ * rests longer): up to 6 reps 3:00, up to 8 2:30, up to 12 1:30, more (or timed holds) 1:00.
+ */
+export function restSeconds(ex: Exercise): { seconds: number; suggested: boolean } {
+  if (ex.rest && ex.rest > 0) return { seconds: ex.rest, suggested: false }
+  const reps = /seg|min/i.test(ex.r) ? NaN : parseInt(ex.r, 10)
+  const seconds = Number.isNaN(reps) ? (/fallo/i.test(ex.r) ? 90 : 60) : reps <= 6 ? 180 : reps <= 8 ? 150 : reps <= 12 ? 90 : 60
+  return { seconds, suggested: true }
+}
+
+/** 90 → "1:30". */
+export function formatRest(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}

@@ -1666,3 +1666,130 @@ h3 {
 .card.nutrition .muted {
   color: var(--on-board-muted);
 }
+
+/* --- Rest timer --- */
+/* The day summary and the rest timer share one block pinned above the tab bar. */
+.gym-dock {
+  position: sticky;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gym-dock .gym-bar {
+  position: static;
+}
+.rest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+}
+.rest-chip:active {
+  transform: scale(0.96);
+}
+.rest-chip.active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.rest-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 12px 16px 16px;
+  border-radius: 18px;
+  background: var(--board);
+  color: var(--on-board);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.22);
+  overflow: hidden;
+  /* Enters once per rest: rise from below, like the sheets. */
+  animation: rest-in 320ms var(--ease-drawer);
+}
+@keyframes rest-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+.rest-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.rest-info small {
+  color: var(--on-board-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rest-info strong {
+  font-size: 2rem;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.rest-bar.done .rest-info strong {
+  font-size: 1.25rem;
+  color: var(--accent);
+}
+.rest-btn {
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--board-track);
+  border-radius: 12px;
+  background: none;
+  color: var(--on-board);
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+}
+.rest-btn:active {
+  transform: scale(0.95);
+  background: var(--board-track);
+}
+.rest-btn.icon {
+  padding: 0;
+}
+.rest-ok {
+  height: 44px;
+}
+.rest-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: var(--board-track);
+}
+.rest-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  /* Constant motion: linear, and transform so it never triggers layout. */
+  transition: transform 250ms linear;
+}
+
+/* On the scoreboard a disabled ghost button fades instead of turning into a light block. */
+.gym-bar .btn.ghost:disabled {
+  background: none;
+  color: var(--on-board-muted);
+  opacity: 0.45;
+}

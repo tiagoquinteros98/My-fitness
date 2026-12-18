@@ -8,6 +8,8 @@ import {
   dayForDate,
   estimated1RM,
   exerciseHistory,
+  formatRest,
+  restSeconds,
   routineOf,
   sessionId,
   weeklyVolume,
@@ -15,6 +17,8 @@ import {
 } from '../lib/routine'
 import { actions, useStore } from '../lib/store'
 import { openTiktokApp, tiktokSearchUrl } from '../lib/tiktok'
+import { restTimer, useRestTimer, useRestTimerState } from '../lib/restTimer'
+import { CloseIcon, PauseIcon, PlayIcon, TimerIcon } from '../components/Icons'
 import type { AppState, WorkoutSession } from '../types'
 
 type View = 'train' | 'progress'
@@ -140,27 +144,30 @@ function TrainView() {
       </button>
       {confirmDelete && <DeleteRoutineDialog sessions={state.workouts.length} onClose={() => setConfirmDelete(false)} />}
 
-      <div className="gym-bar">
-        <span>
-          <b>{done}</b> de {total} series
-          {moved > 0 && (
-            <>
-              {' · '}
-              <b>{Math.round(moved).toLocaleString('es-AR')}</b> kg movidos
-            </>
-          )}
-        </span>
-        <button
-          className="btn ghost"
-          disabled={!session}
-          onClick={() => {
-            if (!confirm(`¿Vaciar lo registrado el ${shortDate(date)} (${day})?`)) return
-            actions.deleteWorkout(id)
-            setResets((n) => n + 1)
-          }}
-        >
-          Vaciar día
-        </button>
+      <div className="gym-dock">
+        <RestBar />
+        <div className="gym-bar">
+          <span>
+            <b>{done}</b> de {total} series
+            {moved > 0 && (
+              <>
+                {' · '}
+                <b>{Math.round(moved).toLocaleString('es-AR')}</b> kg movidos
+              </>
+            )}
+          </span>
+          <button
+            className="btn ghost"
+            disabled={!session}
+            onClick={() => {
+              if (!confirm(`¿Vaciar lo registrado el ${shortDate(date)} (${day})?`)) return
+              actions.deleteWorkout(id)
+              setResets((n) => n + 1)
+            }}
+          >
+            Vaciar día
+          </button>
+        </div>
       </div>
     </>
   )
@@ -218,6 +225,58 @@ function DeleteRoutineDialog({ sessions, onClose }: { sessions: number; onClose:
   )
 }
 
+/** The rest timer, shown above the day summary while a rest runs, is paused or just ended. */
+function RestBar() {
+  const { timer, left } = useRestTimer()
+  if (!timer) return null
+  const paused = timer.pausedLeft !== null
+  if (timer.finishedAt) {
+    return (
+      <div className="rest-bar done" role="status">
+        <div className="rest-info">
+          <small>{timer.exercise}</small>
+          <strong>A la próxima serie</strong>
+        </div>
+        <button className="rest-btn" onClick={() => restTimer.start(timer.exercise, timer.duration)}>
+          Otra vez
+        </button>
+        <button className="btn rest-ok" onClick={() => restTimer.stop()}>
+          Listo
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="rest-bar" role="timer" aria-label={`Descanso de ${timer.exercise}`}>
+      <div className="rest-info">
+        <small>
+          {paused ? 'En pausa' : 'Descanso'} · {timer.exercise}
+        </small>
+        <strong aria-live="off">{formatRest(left)}</strong>
+      </div>
+      <button className="rest-btn" onClick={() => restTimer.add(-15)} aria-label="Restar 15 segundos">
+        −15
+      </button>
+      <button className="rest-btn" onClick={() => restTimer.add(15)} aria-label="Sumar 15 segundos">
+        +15
+      </button>
+      <button
+        className="rest-btn icon"
+        onClick={() => (paused ? restTimer.resume() : restTimer.pause())}
+        aria-label={paused ? 'Seguir' : 'Pausar'}
+      >
+        {paused ? <PlayIcon /> : <PauseIcon />}
+      </button>
+      <button className="rest-btn icon" onClick={() => restTimer.stop()} aria-label="Terminar el descanso">
+        <CloseIcon />
+      </button>
+      <div className="rest-progress" aria-hidden>
+        <div style={{ transform: `scaleX(${timer.duration ? left / timer.duration : 0})` }} />
+      </div>
+    </div>
+  )
+}
+
 function ExerciseBlock({
   ex,
   session,
@@ -237,6 +296,9 @@ function ExerciseBlock({
   const previous = exerciseHistory(state, ex.n)
     .filter((h) => h.date < date)
     .at(-1)
+  const rest = restSeconds(ex)
+  const timer = useRestTimerState()
+  const resting = timer?.exercise === ex.n && !timer.finishedAt
   const bestToday = sets.reduce((a, s) => (s && s.kg > 0 ? Math.max(a, s.kg) : a), 0)
   const delta = previous && bestToday > 0 ? Math.round((bestToday - previous.kg) * 10) / 10 : undefined
 
@@ -248,6 +310,15 @@ function ExerciseBlock({
           <div className="ex-meta">
             {ex.s} × {ex.r} · {ex.rir} · {ex.g}
           </div>
+          <button
+            className={`rest-chip${resting ? ' active' : ''}`}
+            onClick={() => restTimer.start(ex.n, rest.seconds)}
+            aria-label={`Empezar descanso de ${formatRest(rest.seconds)} para ${ex.n}`}
+            title={rest.suggested ? 'Descanso sugerido según las repeticiones' : undefined}
+          >
+            <TimerIcon />
+            {resting ? 'Descansando' : `Descanso ${formatRest(rest.seconds)}`}
+          </button>
         </div>
         <div className="ex-actions">
         <button
@@ -318,6 +389,10 @@ function ExerciseBlock({
                 unit="reps"
                 label={`${ex.n}, serie ${i + 1}, repeticiones`}
                 onChange={(v) => onSet(i, 'reps', v)}
+                // Finishing a set today (typing its reps and leaving the field) starts the rest.
+                onCommit={(v) => {
+                  if (parseInt(v, 10) > 0 && date === todayISO()) restTimer.start(ex.n, rest.seconds)
+                }}
               />
             </div>
           )
@@ -334,13 +409,17 @@ function SetField({
   label,
   decimal,
   onChange,
+  onCommit,
 }: {
   defaultValue?: number
   unit: string
   label: string
   decimal?: boolean
   onChange: (raw: string) => void
+  /** Called on leaving the field, only if its value changed while focused. */
+  onCommit?: (raw: string) => void
 }) {
+  const focusValue = useRef('')
   return (
     <label className="set-field">
       <input
@@ -352,6 +431,10 @@ function SetField({
         defaultValue={defaultValue ? defaultValue : ''}
         aria-label={label}
         onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => (focusValue.current = e.target.value)}
+        onBlur={(e) => {
+          if (onCommit && e.target.value !== focusValue.current) onCommit(e.target.value)
+        }}
       />
       <span>{unit}</span>
     </label>

@@ -2,7 +2,7 @@
 // The app page is served from cache right away and refreshed in the background, so opening the
 // installed app never waits on the network (a new version shows up on the next open).
 // Hashed build assets: cache first. The API is never cached (the app keeps its own data copy).
-const CACHE = 'gymbro-v4'
+const CACHE = 'gymbro-v5'
 
 self.addEventListener('install', () => self.skipWaiting())
 
@@ -65,4 +65,15 @@ self.addEventListener('fetch', (event) => {
       ),
     )
   }
+})
+
+// Tapping the "rest is over" notification brings the app back to the front.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => 'focus' in c)
+      return open ? open.focus() : self.clients.openWindow('/')
+    }),
+  )
 })

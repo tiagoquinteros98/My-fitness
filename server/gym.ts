@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { addDays } from '../src/lib/dates.js'
 import { normalize } from '../src/lib/nutrition.js'
-import { dayForDate, exerciseHistory, routineOf, sessionId, weeklyVolume } from '../src/lib/routine.js'
+import { dayForDate, exerciseHistory, formatRest, restSeconds, routineOf, sessionId, weeklyVolume } from '../src/lib/routine.js'
 import type { AppState, Exercise, Op, RoutineDay, WorkoutSession, WorkoutSet } from '../src/types.js'
 import { applyOps, clearWorkoutsBackup, readState, readWorkoutsBackup, saveWorkoutsBackup } from './db.js'
 
@@ -34,7 +34,10 @@ function describeRoutine(routine: RoutineDay[]): string {
   for (const day of routine) {
     const sets = day.exercises.reduce((a, e) => a + e.s, 0)
     lines.push(`\n${day.name} (${plural(day.exercises.length, 'ejercicio', 'ejercicios')}, ${plural(sets, 'serie', 'series')}):`)
-    day.exercises.forEach((e, i) => lines.push(`${i + 1}. ${e.n} — ${e.s} × ${e.r} · ${e.rir} · ${e.g} · arranque ${e.w}`))
+    day.exercises.forEach((e, i) => {
+      const rest = restSeconds(e)
+      lines.push(`${i + 1}. ${e.n} — ${e.s} × ${e.r} · ${e.rir} · ${e.g} · arranque ${e.w} · descanso ${formatRest(rest.seconds)}${rest.suggested ? ' (sugerido)' : ''}`)
+    })
   }
   lines.push('', 'Volumen semanal (series directas por grupo; guía 10–20):')
   for (const v of weeklyVolume(routine)) lines.push(`- ${v.group}: ${v.sets} (${v.status})`)
@@ -64,6 +67,13 @@ const exerciseFields = {
   reps: z.string().min(1).describe('Repeticiones por serie, ej. "10", "8-12" o "45 seg"'),
   rir: z.string().default('RIR 2').describe('Esfuerzo, ej. "RIR 2", "al fallo"'),
   start_weight: z.string().default('—').describe('Peso sugerido para arrancar, ej. "20 kg c/u"'),
+  rest_seconds: z
+    .number()
+    .int()
+    .min(10)
+    .max(900)
+    .optional()
+    .describe('Descanso entre series en segundos (ej. 90); sin indicar se sugiere según las reps'),
 }
 
 function sessionSummary(state: AppState, session: WorkoutSession): string {
@@ -194,15 +204,15 @@ export function registerGymTools(server: McpServer, today: () => string) {
         position: z.number().int().min(1).optional().describe('Posición (1 = primero); por defecto al final'),
       },
     },
-    async ({ day, name, group, sets, reps, rir, start_weight, position }) => {
+    async ({ day, name, group, sets, reps, rir, start_weight, rest_seconds, position }) => {
       const routine = structuredClone(routineOf(await readState()))
       const d = findDay(routine, day)
       if (!d) return fail(`No existe el día "${day}". Días: ${routine.map((x) => x.name).join(', ')}.`)
       if (d.exercises.some((e) => same(e.n, name))) return fail(`"${name}" ya está en ${d.name}.`)
-      const ex: Exercise = { n: name.trim(), g: group, s: sets, r: reps, rir, w: start_weight }
+      const ex: Exercise = { n: name.trim(), g: group, s: sets, r: reps, rir, w: start_weight, ...(rest_seconds ? { rest: rest_seconds } : {}) }
       d.exercises.splice(position ? position - 1 : d.exercises.length, 0, ex)
       await saveRoutine(routine)
-      return text(`Agregado a ${d.name}: ${ex.n} — ${ex.s} × ${ex.r} · ${ex.rir} · ${ex.g}.\n\n${describeRoutine(routine)}`)
+      return text(`Agregado a ${d.name}: ${ex.n} — ${ex.s} × ${ex.r} · ${ex.rir} · ${ex.g} · descanso ${formatRest(restSeconds(ex).seconds)}.\n\n${describeRoutine(routine)}`)
     },
   )
 
@@ -210,7 +220,7 @@ export function registerGymTools(server: McpServer, today: () => string) {
     'update_routine_exercise',
     {
       description:
-        'Modifica un ejercicio de un día de la rutina: series, reps, RIR, grupo, peso de arranque, posición, o lo renombra (el historial de series se mueve al nombre nuevo) o lo pasa a otro día.',
+        'Modifica un ejercicio de un día de la rutina: series, reps, RIR, grupo, peso de arranque, descanso, posición, o lo renombra (el historial de series se mueve al nombre nuevo) o lo pasa a otro día.',
       inputSchema: {
         day: z.string(),
         name: z.string().describe('Nombre actual del ejercicio'),
@@ -220,6 +230,7 @@ export function registerGymTools(server: McpServer, today: () => string) {
         reps: exerciseFields.reps.optional(),
         rir: z.string().optional(),
         start_weight: z.string().optional(),
+        rest_seconds: exerciseFields.rest_seconds,
         position: z.number().int().min(1).optional().describe('Nueva posición dentro del día (1 = primero)'),
         move_to_day: z.string().optional().describe('Pasarlo a otro día de la rutina'),
       },
@@ -239,6 +250,7 @@ export function registerGymTools(server: McpServer, today: () => string) {
       if (a.reps) ex.r = a.reps
       if (a.rir) ex.rir = a.rir
       if (a.start_weight) ex.w = a.start_weight
+      if (a.rest_seconds) ex.rest = a.rest_seconds
       const target = a.move_to_day ? findDay(routine, a.move_to_day) : d
       if (!target) return fail(`No existe el día "${a.move_to_day}".`)
       if (target.exercises.some((e) => same(e.n, ex.n))) return fail(`"${ex.n}" ya está en ${target.name}.`)
@@ -256,7 +268,7 @@ export function registerGymTools(server: McpServer, today: () => string) {
       }
       await saveRoutine(routine, extra)
       return text(
-        `Actualizado: ${ex.n} en ${target.name} — ${ex.s} × ${ex.r} · ${ex.rir} · ${ex.g} · arranque ${ex.w}.` +
+        `Actualizado: ${ex.n} en ${target.name} — ${ex.s} × ${ex.r} · ${ex.rir} · ${ex.g} · arranque ${ex.w} · descanso ${formatRest(restSeconds(ex).seconds)}.` +
           (extra.length ? ` Historial movido de "${oldName}" (${plural(extra.length, 'sesión', 'sesiones')}).` : '') +
           (ex.n !== oldName && stillUsedIn.length
             ? ` El historial sigue bajo "${oldName}" porque ${stillUsedIn.join(' y ')} todavía usa ese nombre; "${ex.n}" arranca de cero.`
@@ -356,7 +368,15 @@ export function registerGymTools(server: McpServer, today: () => string) {
       if (new Set(names).size !== names.length) return fail('Hay días repetidos.')
       const routine: RoutineDay[] = days.map((d) => ({
         name: d.name.trim(),
-        exercises: d.exercises.map((e) => ({ n: e.name.trim(), g: e.group, s: e.sets, r: e.reps, rir: e.rir, w: e.start_weight })),
+        exercises: d.exercises.map((e) => ({
+          n: e.name.trim(),
+          g: e.group,
+          s: e.sets,
+          r: e.reps,
+          rir: e.rir,
+          w: e.start_weight,
+          ...(e.rest_seconds ? { rest: e.rest_seconds } : {}),
+        })),
       }))
       await saveRoutine(routine)
       return text(`Rutina reemplazada.\n\n${describeRoutine(routine)}`)
