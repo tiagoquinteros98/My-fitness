@@ -1793,3 +1793,50 @@ h3 {
   color: var(--on-board-muted);
   opacity: 0.45;
 }
+
+/* Keep-screen-on switch in the training view. */
+.keep-on {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.keep-on span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.keep-on input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  position: relative;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.keep-on input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition: transform 200ms var(--ease-out);
+}
+.keep-on input[type='checkbox']:checked {
+  background: var(--accent);
+}
+.keep-on input[type='checkbox']:checked::after {
+  transform: translateX(18px);
+}

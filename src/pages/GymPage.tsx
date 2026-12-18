@@ -18,7 +18,8 @@ import {
 import { actions, useStore } from '../lib/store'
 import { openTiktokApp, tiktokSearchUrl } from '../lib/tiktok'
 import { restTimer, useRestTimer, useRestTimerState } from '../lib/restTimer'
-import { CloseIcon, PauseIcon, PlayIcon, TimerIcon } from '../components/Icons'
+import { useKeepScreenOnPref, useWakeLock, wakeLockSupported } from '../lib/wakeLock'
+import { CloseIcon, PauseIcon, PlayIcon, SunIcon, TimerIcon } from '../components/Icons'
 import type { AppState, WorkoutSession } from '../types'
 
 type View = 'train' | 'progress'
@@ -46,6 +47,9 @@ export default function GymPage() {
 
 function TrainView() {
   const state = useStore()
+  // While this view is open the screen stays on (unless turned off), so it doesn't lock between sets.
+  const [keepOn, setKeepOn] = useKeepScreenOnPref()
+  const screenOn = useWakeLock(keepOn)
   const [date, setDate] = useState(todayISO())
   const routine = routineOf(state)
   const [chosenDay, setDay] = useState(() => dayForDate(routine, todayISO()))
@@ -107,6 +111,15 @@ function TrainView() {
           }}
         />
       </label>
+      {wakeLockSupported && (
+        <label className="keep-on">
+          <span>
+            <SunIcon />
+            {keepOn ? (screenOn ? 'Pantalla siempre encendida' : 'Pantalla encendida: esperando permiso') : 'La pantalla se apaga sola'}
+          </span>
+          <input type="checkbox" role="switch" checked={keepOn} onChange={(e) => setKeepOn(e.target.checked)} />
+        </label>
+      )}
 
       <section className="card exercises">
         {exercises.map((ex) => (
