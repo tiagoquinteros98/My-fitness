@@ -9,6 +9,19 @@ import { applyOps, clearWorkoutsBackup, readState, readWorkoutsBackup, saveWorko
 // MCP tools for the Gym section: read and edit the routine, log sets, review training.
 
 const MAX_DAYS = 7
+const GROUP_ALIASES: Record<string, string[]> = {
+  brazos: ['biceps', 'triceps', 'antebrazo'],
+  piernas: ['cuadriceps', 'isquios', 'gluteo', 'femoral', 'gemelos', 'aductor', 'abductor'],
+  hombros: ['hombro', 'deltoide'],
+  tren_superior: ['pecho', 'espalda', 'hombro', 'deltoide', 'biceps', 'triceps'],
+  tren_inferior: ['cuadriceps', 'isquios', 'gluteo', 'femoral', 'gemelos'],
+}
+/** Whether a routine muscle group matches what the user called it ("brazos" matches Bíceps). */
+function groupMatches(group: string, query: string): boolean {
+  const g = normalize(group)
+  const q = normalize(query).trim().replace(/\s+/g, '_')
+  return (GROUP_ALIASES[q] ?? [q.replace(/_/g, ' ')]).some((w) => g.includes(w))
+}
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const dateArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const r1 = (n: number) => Math.round(n * 10) / 10
@@ -274,6 +287,77 @@ export function registerGymTools(server: McpServer, today: () => string) {
             ? ` El historial sigue bajo "${oldName}" porque ${stillUsedIn.join(' y ')} todavía usa ese nombre; "${ex.n}" arranca de cero.`
             : '') +
           `\n\n${describeRoutine(routine)}`,
+      )
+    },
+  )
+
+  server.registerTool(
+    'set_rest_times',
+    {
+      description:
+        'Carga el descanso entre series de varios ejercicios a la vez. Dos formas: una lista (items, cada uno con exercise y rest_seconds, y day si el ejercicio está en más de un día) o un filtro (rest_seconds junto con group y/o day; sin filtros aplica a toda la rutina). Grupos: los de la rutina (ej. "Pecho") o "brazos", "piernas", "hombros", "tren superior", "tren inferior". Con clear en true vuelve al descanso sugerido según las reps.',
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              exercise: z.string().min(1),
+              rest_seconds: exerciseFields.rest_seconds.unwrap(),
+              day: z.string().optional().describe('Solo en este día; por defecto en todos los días donde esté'),
+            }),
+          )
+          .optional(),
+        rest_seconds: exerciseFields.rest_seconds.describe('Descanso para todos los ejercicios que coincidan con group/day'),
+        group: z.string().optional().describe('Grupo muscular, ej. "Espalda" o "brazos"'),
+        day: z.string().optional().describe('Día de la rutina, ej. "Lunes"'),
+        clear: z.boolean().default(false).describe('Quitar el descanso cargado y volver al sugerido'),
+      },
+    },
+    async ({ items, rest_seconds, group, day, clear }) => {
+      const routine = structuredClone(routineOf(await readState()))
+      if (!routine.length) return fail('La rutina está vacía.')
+      const changed: string[] = []
+      const missing: string[] = []
+      const apply = (ex: Exercise, d: RoutineDay, seconds: number | undefined) => {
+        if (seconds) ex.rest = seconds
+        else delete ex.rest
+        changed.push(`${ex.n} (${d.name}): ${formatRest(restSeconds(ex).seconds)}${seconds ? '' : ' sugerido'}`)
+      }
+
+      if (items?.length) {
+        for (const item of items) {
+          const days = item.day ? routine.filter((d) => same(d.name, item.day!)) : routine
+          if (item.day && !days.length) {
+            missing.push(`${item.exercise} (no existe el día ${item.day})`)
+            continue
+          }
+          let hit = false
+          for (const d of days) {
+            const ex =
+              d.exercises.find((e) => same(e.n, item.exercise)) ??
+              d.exercises.find((e) => normalize(e.n).includes(normalize(item.exercise)))
+            if (ex) {
+              apply(ex, d, clear ? undefined : item.rest_seconds)
+              hit = true
+            }
+          }
+          if (!hit) missing.push(item.exercise)
+        }
+      } else {
+        if (!rest_seconds && !clear) return fail('Indicá items, o rest_seconds con group/day, o clear.')
+        const days = day ? routine.filter((d) => same(d.name, day)) : routine
+        if (day && !days.length) return fail(`No existe el día "${day}". Días: ${routine.map((d) => d.name).join(', ')}.`)
+        for (const d of days) {
+          for (const ex of d.exercises) {
+            if (!group || groupMatches(ex.g, group)) apply(ex, d, clear ? undefined : rest_seconds)
+          }
+        }
+        if (!changed.length) return fail(`Ningún ejercicio coincide${group ? ` con el grupo "${group}"` : ''}${day ? ` en ${day}` : ''}.`)
+      }
+
+      if (changed.length) await saveRoutine(routine)
+      return text(
+        (changed.length ? `Descanso actualizado en ${plural(changed.length, 'ejercicio', 'ejercicios')}:\n- ${changed.join('\n- ')}` : 'No se cambió nada.') +
+          (missing.length ? `\n\nNo encontré: ${missing.join(', ')}.` : ''),
       )
     },
   )
