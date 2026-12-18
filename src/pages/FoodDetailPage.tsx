@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { actions, nutrientsFor } from '../lib/store'
 import { MEALS, type DiaryEntry, type Food, type Meal } from '../types'
+import { ChevronIcon } from '../components/Icons'
 
 interface Props {
   food: Food
@@ -41,7 +42,8 @@ export default function FoodDetailPage({ food, date, meal: initialMeal, entry, o
     <div className="page">
       <div className="topbar">
         <button className="link" onClick={onBack}>
-          ‹ Volver
+          <ChevronIcon dir="left" />
+          Volver
         </button>
         <span>{entry ? 'Editar' : 'Agregar'} alimento</span>
         <button className="link strong" onClick={save} disabled={!grams}>

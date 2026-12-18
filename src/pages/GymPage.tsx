@@ -142,8 +142,13 @@ function TrainView() {
 
       <div className="gym-bar">
         <span>
-          {done} de {total} series
-          {moved > 0 && ` · ${Math.round(moved).toLocaleString('es-AR')} kg movidos`}
+          <b>{done}</b> de {total} series
+          {moved > 0 && (
+            <>
+              {' · '}
+              <b>{Math.round(moved).toLocaleString('es-AR')}</b> kg movidos
+            </>
+          )}
         </span>
         <button
           className="btn ghost"

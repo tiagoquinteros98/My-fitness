@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { actions, newId } from '../lib/store'
 import type { Food } from '../types'
+import { ChevronIcon } from '../components/Icons'
 
 interface Props {
   barcode?: string
@@ -47,7 +48,8 @@ export default function CreateFoodPage({ barcode, onBack, onCreated }: Props) {
     <form className="page" onSubmit={submit}>
       <div className="topbar">
         <button type="button" className="link" onClick={onBack}>
-          ‹ Volver
+          <ChevronIcon dir="left" />
+          Volver
         </button>
         <span>Crear alimento</span>
         <span style={{ width: 64 }} />

@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// Instrument Sans (OFL, see src/fonts/OFL.txt), embedded so the installed app works offline.
+import './fonts/instrument-sans.css'
 import './index.css'
 import App from './App.tsx'
 

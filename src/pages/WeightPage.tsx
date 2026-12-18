@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import WeightChart from '../components/WeightChart'
 import { actions, logout, useStore } from '../lib/store'
-import { formatDate, todayISO } from '../lib/dates'
+import { addDays, formatDate, todayISO } from '../lib/dates'
 
 export default function WeightPage() {
   const { weights, settings } = useStore()
@@ -13,6 +13,16 @@ export default function WeightPage() {
   const change = latest && first ? latest.kg - first.kg : 0
   const toGoal = latest && settings.goalWeightKg ? latest.kg - settings.goalWeightKg : null
 
+  // The daily number moves with water and food; the 7-day average is the signal (needs 3 weigh-ins).
+  const avgOver = (from: string, to: string) => {
+    const w = weights.filter((x) => x.date > from && x.date <= to)
+    return w.length >= 3 ? w.reduce((a, x) => a + x.kg, 0) / w.length : null
+  }
+  const avg7 = latest ? avgOver(addDays(latest.date, -7), latest.date) : null
+  const prevAvg7 = latest ? avgOver(addDays(latest.date, -14), addDays(latest.date, -7)) : null
+  const weekDelta = avg7 !== null && prevAvg7 !== null ? Math.round((avg7 - prevAvg7) * 10) / 10 : null
+  const kg1 = (n: number) => n.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
   function submit(e: React.FormEvent) {
     e.preventDefault()
     const v = parseFloat(kg.replace(',', '.'))
@@ -23,22 +33,44 @@ export default function WeightPage() {
 
   return (
     <div className="page">
-      <h2 className="page-title">Peso</h2>
-
-      <section className="card stats">
-        <div>
-          <strong>{latest ? `${latest.kg} kg` : '—'}</strong>
-          <small>Actual</small>
+      <section className="board weight-board" aria-label="Resumen de peso">
+        <div className="board-head">
+          <strong>{avg7 !== null ? 'Promedio de 7 días' : 'Último pesaje'}</strong>
+          {latest && <span>{formatDate(latest.date, { day: 'numeric', month: 'short' })}</span>}
         </div>
-        <div>
-          <strong className={change > 0 ? 'over' : change < 0 ? 'ok' : ''}>
-            {weights.length > 1 ? `${change > 0 ? '+' : ''}${change.toFixed(1)} kg` : '—'}
-          </strong>
-          <small>Cambio total</small>
+        <div className="hero-num">
+          <strong>{avg7 !== null ? kg1(avg7) : latest ? kg1(latest.kg) : '—'}</strong>
+          <span>kg</span>
         </div>
-        <div>
-          <strong>{toGoal === null ? '—' : `${Math.abs(toGoal).toFixed(1)} kg`}</strong>
-          <small>{toGoal === null ? 'Al objetivo' : toGoal > 0 ? 'Por bajar' : toGoal < 0 ? 'Por subir' : '¡Logrado!'}</small>
+        <div className="board-line">
+          {avg7 !== null && latest && (
+            <span>
+              Hoy <b>{kg1(latest.kg)} kg</b>
+            </span>
+          )}
+          {weekDelta !== null && (
+            <span>
+              <b className={weekDelta < 0 ? 'down' : weekDelta > 0 ? 'up' : ''}>
+                {weekDelta > 0 ? '+' : weekDelta < 0 ? '−' : ''}
+                {kg1(Math.abs(weekDelta))} kg
+              </b>{' '}
+              vs. la semana anterior
+            </span>
+          )}
+          {!latest && <span>Anotá tu primer peso abajo.</span>}
+          {latest && avg7 === null && <span>Con 3 pesajes en una semana ves el promedio.</span>}
+        </div>
+        <div className="stat-row">
+          <div>
+            <small>Cambio total</small>
+            <strong className={change < 0 ? 'down' : change > 0 ? 'up' : ''}>
+              {weights.length > 1 ? `${change > 0 ? '+' : change < 0 ? '−' : ''}${kg1(Math.abs(change))} kg` : '—'}
+            </strong>
+          </div>
+          <div>
+            <small>{toGoal === null ? 'Al objetivo' : toGoal > 0 ? 'Por bajar' : toGoal < 0 ? 'Por subir' : 'Objetivo'}</small>
+            <strong>{toGoal === null ? '—' : toGoal === 0 ? '¡Logrado!' : `${kg1(Math.abs(toGoal))} kg`}</strong>
+          </div>
         </div>
       </section>
 
@@ -63,7 +95,23 @@ export default function WeightPage() {
 
       {weights.length > 0 && (
         <section className="card">
-          <WeightChart data={weights} goal={settings.goalWeightKg} />
+          <WeightChart data={weights} trend goal={settings.goalWeightKg} />
+          <p className="chart-legend">
+            <span>
+              <i className="swatch-line" />
+              Promedio 7 días
+            </span>
+            <span>
+              <i className="swatch-dot" />
+              Pesajes
+            </span>
+            {settings.goalWeightKg ? (
+              <span>
+                <i className="swatch-goal" />
+                Objetivo
+              </span>
+            ) : null}
+          </p>
         </section>
       )}
 

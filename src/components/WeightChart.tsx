@@ -5,15 +5,17 @@ interface Props {
   data: WeightEntry[]
   goal?: number
   label?: string
-  /** Line color (CSS color); defaults to the app's blue. */
+  /** Line color (CSS color); defaults to the text color. */
   color?: string
+  /** Draw each reading faint and the 7-day average as the line (body weight). */
+  trend?: boolean
 }
 
 const W = 340
 const H = 180
 const PAD = { top: 12, right: 12, bottom: 24, left: 36 }
 
-export default function WeightChart({ data, goal, label = 'Evolución del peso', color }: Props) {
+export default function WeightChart({ data, goal, label = 'Evolución del peso', color, trend = false }: Props) {
   const points = data.slice(-30)
   const values = points.map((p) => p.kg).concat(goal ? [goal] : [])
   let min = Math.min(...values)
@@ -32,6 +34,13 @@ export default function WeightChart({ data, goal, label = 'Evolución del peso',
   const y = (v: number) => PAD.top + (1 - (v - min) / (max - min)) * innerH
   const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ')
   const ticks = [min, (min + max) / 2, max]
+  // 7-day average at each reading: the signal above the day-to-day noise.
+  const average = points.map((p) => {
+    const from = Date.parse(p.date) - 6 * 86_400_000
+    const window = points.filter((q) => Date.parse(q.date) >= from && q.date <= p.date)
+    return window.reduce((a, q) => a + q.kg, 0) / window.length
+  })
+  const trendPath = average.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')
 
   return (
     <svg
@@ -52,9 +61,10 @@ export default function WeightChart({ data, goal, label = 'Evolución del peso',
       {goal && (
         <line x1={PAD.left} x2={W - PAD.right} y1={y(goal)} y2={y(goal)} className="goal-line" />
       )}
-      <path d={path} className="line" />
+      <path d={path} className={trend ? 'line raw' : 'line'} />
+      {trend && points.length > 1 && <path d={trendPath} className="trend" />}
       {points.map((p, i) => (
-        <circle key={p.id} cx={x(i)} cy={y(p.kg)} r={3.5} className="dot">
+        <circle key={p.id} cx={x(i)} cy={y(p.kg)} r={trend ? 2.5 : 3.5} className={trend ? 'dot raw' : 'dot'}>
           <title>
             {formatDate(p.date)}: {p.kg} kg
           </title>

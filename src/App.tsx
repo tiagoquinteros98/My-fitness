@@ -5,6 +5,7 @@ import DiaryPage from './pages/DiaryPage'
 import FoodDetailPage from './pages/FoodDetailPage'
 import GymPage from './pages/GymPage'
 import WeightPage from './pages/WeightPage'
+import { DiaryIcon, GymIcon, LogoMark, WeightIcon } from './components/Icons'
 import { todayISO } from './lib/dates'
 import type { DiaryEntry, Food, Meal } from './types'
 
@@ -78,20 +79,25 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="app-header">gymbro</header>
+      <header className="app-header">
+        <span className="wordmark">
+          <LogoMark />
+          gymbro
+        </span>
+      </header>
       <main>{content}</main>
       {screen.name === 'tab' && (
         <nav className="tabbar">
           <button className={tab === 'diary' ? 'active' : ''} onClick={() => setTab('diary')}>
-            <span aria-hidden>📖</span>
+            <span className="tab-icon"><DiaryIcon /></span>
             Diario
           </button>
           <button className={tab === 'weight' ? 'active' : ''} onClick={() => setTab('weight')}>
-            <span aria-hidden>⚖️</span>
+            <span className="tab-icon"><WeightIcon /></span>
             Peso
           </button>
           <button className={tab === 'gym' ? 'active' : ''} onClick={() => setTab('gym')}>
-            <span aria-hidden>🏋️</span>
+            <span className="tab-icon"><GymIcon /></span>
             Gym
           </button>
         </nav>

@@ -19,6 +19,7 @@ import { actions, diaryOrder, nutrientsFor, useStore } from '../lib/store'
 import { addDays, dayLabel } from '../lib/dates'
 import BarcodeIcon from '../components/BarcodeIcon'
 import GoalsCard from '../components/GoalsCard'
+import { ChevronIcon } from '../components/Icons'
 import { MACROS, MEALS, type DiaryEntry, type Meal } from '../types'
 
 type Layout = Record<Meal, string[]>
@@ -121,41 +122,37 @@ export default function DiaryPage({ date, onChangeDate, onAddFood, onScanFood, o
     <div className="page">
       <div className="date-nav">
         <button className="icon-btn" aria-label="Día anterior" onClick={() => onChangeDate(addDays(date, -1))}>
-          ‹
+          <ChevronIcon dir="left" />
         </button>
         <span className="date-label">{dayLabel(date)}</span>
         <button className="icon-btn" aria-label="Día siguiente" onClick={() => onChangeDate(addDays(date, 1))}>
-          ›
+          <ChevronIcon dir="right" />
         </button>
       </div>
 
-      <section className="card summary">
-        <h3>Calorías restantes</h3>
-        <div className="equation">
-          <div>
-            <strong>{settings.calorieGoal}</strong>
-            <small>Objetivo</small>
-          </div>
-          <span>−</span>
-          <div>
-            <strong>{Math.round(totals.kcal)}</strong>
-            <small>Comida</small>
-          </div>
-          <span>=</span>
-          <div className={remaining < 0 ? 'over' : 'ok'}>
-            <strong>{remaining}</strong>
-            <small>Restantes</small>
-          </div>
+      <section className="board summary" aria-label="Calorías del día">
+        <div className="board-head">
+          <strong>{remaining < 0 ? 'Te pasaste' : 'Te quedan'}</strong>
+          <span>Objetivo {settings.calorieGoal.toLocaleString('es-AR')} kcal</span>
         </div>
-        <div className="progress">
+        <div className={`hero-num${remaining < 0 ? ' over' : ''}`}>
+          <strong>{Math.abs(remaining).toLocaleString('es-AR')}</strong>
+          <span>kcal</span>
+        </div>
+        <div className={`progress${remaining < 0 ? ' over' : ''}`}>
           <div style={{ width: `${Math.min(100, (totals.kcal / settings.calorieGoal) * 100)}%` }} />
+        </div>
+        <div className="board-line">
+          <span>
+            Comiste <b>{Math.round(totals.kcal).toLocaleString('es-AR')}</b> kcal
+          </span>
         </div>
         <div className="macros">
           {MACROS.map((m) => {
             const eaten = Math.round(totals[m.id])
             const goal = settings.macroGoals[m.id]
             return (
-              <div key={m.id} className={`macro macro-${m.id}`}>
+              <div key={m.id} className={`macro${goal && eaten >= goal * 0.9 && eaten <= goal ? ' reached' : ''}`}>
                 <span>{m.label}</span>
                 <strong className={goal && eaten > goal ? 'over' : undefined}>
                   {eaten}
@@ -188,7 +185,9 @@ export default function DiaryPage({ date, onChangeDate, onAddFood, onScanFood, o
             <MealCard key={meal.id} meal={meal.id} dragging={activeId !== null}>
               <div className="meal-header">
                 <h3>{meal.label}</h3>
-                <span className="meal-kcal">{Math.round(mealKcal)}</span>
+                <span className="meal-kcal">
+                  <b>{Math.round(mealKcal)}</b> kcal
+                </span>
               </div>
               <SortableContext items={layout[meal.id]} strategy={verticalListSortingStrategy}>
                 {mealEntries.map((e) => (

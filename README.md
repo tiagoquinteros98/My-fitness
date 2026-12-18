@@ -10,6 +10,10 @@ Los datos de los productos vienen de [Open Food Facts](https://world.openfoodfac
 
 Los datos viven en Upstash Redis (vía Vercel Marketplace) detrás de `/api/state`; el navegador guarda una copia en `localStorage` para abrir al instante y funcionar sin conexión, y sincroniza los cambios cuando puede. La primera vez que un navegador con datos abre la app, los sube al servidor.
 
+## Identidad
+
+gymbro toma el color de los materiales del gimnasio: tiza para las superficies, grafito para el texto y el modo oscuro, y el amarillo del disco de 15 kg como único color de señal (botones principales, pestaña activa, progreso). Cada pantalla abre con su número principal en un panel oscuro tipo marcador. Tipografía Instrument Sans (OFL, `src/fonts/`), embebida para funcionar sin conexión, con números tabulares. Íconos de un solo color (`src/components/Icons.tsx`). La paleta de grupos musculares de los gráficos es aparte y está validada para daltonismo.
+
 ## Uso
 
 ```bash

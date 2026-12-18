@@ -3,6 +3,7 @@ import { lookupBarcode, searchFoods } from '../lib/openFoodFacts'
 import { findByBarcode, myFoods, recentFoods, searchMyFoods, useStore, type MyFood } from '../lib/store'
 import BarcodeIcon from '../components/BarcodeIcon'
 import { MEALS, type Food, type Meal } from '../types'
+import { ChevronIcon } from '../components/Icons'
 
 // The scanner pulls in the ZXing decoder, so load it only when the camera is opened.
 // If this copy of the app is older than the published one, its chunk may be gone: reload once.
@@ -113,7 +114,8 @@ export default function AddFoodPage({ meal, startScanning = false, onBack, onSel
     <div className="page">
       <div className="topbar">
         <button className="link" onClick={onBack}>
-          ‹ Volver
+          <ChevronIcon dir="left" />
+          Volver
         </button>
         <span>{mealLabel}</span>
         <span style={{ width: 64 }} />
