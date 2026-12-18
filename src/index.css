@@ -1840,3 +1840,27 @@ h3 {
 .keep-on input[type='checkbox']:checked::after {
   transform: translateX(18px);
 }
+
+/* Day summary actions: copy the result and empty the day. */
+.gym-bar {
+  flex-wrap: wrap;
+}
+.gym-bar-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gym-bar .copy-btn.copied {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Destructive confirm buttons: white on red for contrast. */
+.btn.danger {
+  color: #fff;
+}

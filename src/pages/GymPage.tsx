@@ -19,7 +19,7 @@ import { actions, useStore } from '../lib/store'
 import { openTiktokApp, tiktokSearchUrl } from '../lib/tiktok'
 import { restTimer, useRestTimer, useRestTimerState } from '../lib/restTimer'
 import { useKeepScreenOnPref, useWakeLock, wakeLockSupported } from '../lib/wakeLock'
-import { CloseIcon, PauseIcon, PlayIcon, SunIcon, TimerIcon } from '../components/Icons'
+import { CheckIcon, CloseIcon, CopyIcon, PauseIcon, PlayIcon, SunIcon, TimerIcon } from '../components/Icons'
 import type { AppState, WorkoutSession } from '../types'
 
 type View = 'train' | 'progress'
@@ -60,6 +60,7 @@ function TrainView() {
   const [resets, setResets] = useState(0)
   const [progressOf, setProgressOf] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
   const id = sessionId(date, day)
   const session = state.workouts.find((w) => w.id === id)
   const exercises = routineDay?.exercises ?? []
@@ -70,7 +71,7 @@ function TrainView() {
   for (const ex of exercises) {
     total += ex.s
     for (const set of session?.exercises[ex.n] ?? []) {
-      if (set && set.kg > 0 && set.reps > 0) {
+      if (set && set.reps > 0) {
         done++
         moved += set.kg * set.reps
       }
@@ -155,6 +156,21 @@ function TrainView() {
       <button className="link danger-link" onClick={() => setConfirmDelete(true)}>
         Borrar rutina
       </button>
+      {confirmClear && session && (
+        <ConfirmDialog
+          title="¿Vaciar el día?"
+          confirmLabel="Vaciar día"
+          onCancel={() => setConfirmClear(false)}
+          onConfirm={() => {
+            actions.deleteWorkout(id)
+            setResets((n) => n + 1)
+            setConfirmClear(false)
+          }}
+        >
+          Se borran {done === 1 ? 'la serie registrada' : `las ${done} series registradas`} el {shortDate(date)} ({day}). Esto no se
+          puede deshacer.
+        </ConfirmDialog>
+      )}
       {confirmDelete && <DeleteRoutineDialog sessions={state.workouts.length} onClose={() => setConfirmDelete(false)} />}
 
       <div className="gym-dock">
@@ -169,17 +185,12 @@ function TrainView() {
               </>
             )}
           </span>
-          <button
-            className="btn ghost"
-            disabled={!session}
-            onClick={() => {
-              if (!confirm(`¿Vaciar lo registrado el ${shortDate(date)} (${day})?`)) return
-              actions.deleteWorkout(id)
-              setResets((n) => n + 1)
-            }}
-          >
-            Vaciar día
-          </button>
+          <div className="gym-bar-actions">
+            <CopyResultButton text={session && done > 0 ? workoutSummaryText(state, session, exercises, day, date) : null} />
+            <button className="btn ghost" disabled={!session} onClick={() => setConfirmClear(true)}>
+              Vaciar día
+            </button>
+          </div>
         </div>
       </div>
     </>
@@ -198,6 +209,38 @@ function EmptyRoutine() {
         Usar la rutina inicial
       </button>
     </section>
+  )
+}
+
+/** An explicit yes/no for destructive actions: what happens is spelled out, cancel is the easy way out. */
+function ConfirmDialog({
+  title,
+  confirmLabel,
+  children,
+  onCancel,
+  onConfirm,
+}: {
+  title: string
+  confirmLabel: string
+  children: React.ReactNode
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <div className="sheet-backdrop" onClick={onCancel}>
+      <div className="sheet" role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        <p className="muted small">{children}</p>
+        <div className="dialog-actions">
+          <button className="btn ghost" onClick={onCancel} autoFocus>
+            Cancelar
+          </button>
+          <button className="btn danger" onClick={onConfirm}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -235,6 +278,79 @@ function DeleteRoutineDialog({ sessions, onClose }: { sessions: number; onClose:
         </div>
       </div>
     </div>
+  )
+}
+
+const kgText = (kg: number) => kg.toLocaleString('es-AR', { maximumFractionDigits: 1 })
+
+/** The day's result as plain text, ready to paste in a chat or a note. */
+function workoutSummaryText(state: AppState, session: WorkoutSession, exercises: Exercise[], day: string, date: string): string {
+  const lines = [`gymbro · ${day} ${formatDate(date, { day: 'numeric', month: 'long' })}`, '']
+  const names = [...new Set([...exercises.map((e) => e.n), ...Object.keys(session.exercises)])]
+  const skipped: string[] = []
+  let done = 0
+  let moved = 0
+  for (const name of names) {
+    const sets = (session.exercises[name] ?? []).filter((s): s is { kg: number; reps: number } => !!s && s.reps > 0)
+    if (!sets.length) {
+      skipped.push(name)
+      continue
+    }
+    done += sets.length
+    moved += sets.reduce((a, s) => a + s.kg * s.reps, 0)
+    const shown = sets.map((s) => (s.kg > 0 ? `${kgText(s.kg)}×${s.reps}` : `${s.reps} reps`)).join(', ')
+    const previous = exerciseHistory(state, name)
+      .filter((h) => h.date < date)
+      .at(-1)
+    const best = Math.max(...sets.map((s) => s.kg))
+    const change = previous && best > 0 ? Math.round((best - previous.kg) * 10) / 10 : 0
+    lines.push(`${name}: ${shown}${change ? ` (${change > 0 ? '+' : '−'}${kgText(Math.abs(change))} kg vs. ${shortDate(previous!.date)})` : ''}`)
+  }
+  const planned = exercises.reduce((a, e) => a + e.s, 0)
+  lines.push('', `Total: ${done}${planned ? ` de ${planned}` : ''} series · ${Math.round(moved).toLocaleString('es-AR')} kg movidos`)
+  if (skipped.length) lines.push(`Sin registrar: ${skipped.join(', ')}`)
+  return lines.join('\n')
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    // Older browsers or no permission: copy through a hidden text area.
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  }
+}
+
+/** Copies the day's result; says "Copiado" for a moment so you know it worked. */
+function CopyResultButton({ text }: { text: string | null }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  return (
+    <button
+      className={`btn ghost copy-btn${state === 'copied' ? ' copied' : ''}`}
+      disabled={!text}
+      aria-live="polite"
+      onClick={async () => {
+        if (!text) return
+        const ok = await copyText(text)
+        setState(ok ? 'copied' : 'failed')
+        clearTimeout(timer.current)
+        timer.current = setTimeout(() => setState('idle'), 2000)
+      }}
+    >
+      {state === 'copied' ? <CheckIcon /> : <CopyIcon />}
+      {state === 'copied' ? 'Copiado' : state === 'failed' ? 'No se pudo' : 'Copiar'}
+    </button>
   )
 }
 
@@ -388,7 +504,7 @@ function ExerciseBlock({
         {Array.from({ length: ex.s }, (_, i) => {
           const cur = sets[i]
           return (
-            <div key={i} className={`set${cur && cur.kg > 0 && cur.reps > 0 ? ' filled' : ''}`}>
+            <div key={i} className={`set${cur && cur.reps > 0 ? ' filled' : ''}`}>
               <span className="set-n">{i + 1}</span>
               <SetField
                 defaultValue={cur?.kg}
