@@ -11,6 +11,7 @@ const KEYS = {
   weights: `${PREFIX}:weights`, // hash date -> WeightEntry
   workouts: `${PREFIX}:workouts`, // hash id -> WorkoutSession
   routine: `${PREFIX}:routine`, // RoutineDay[]
+  workoutsBackup: `${PREFIX}:backup:workouts`, // last deleted workout history, for undo
 }
 
 export const DEFAULT_SETTINGS: Settings = { calorieGoal: 2000, macroGoals: {} }
@@ -102,4 +103,22 @@ export async function applyOps(ops: Op[]): Promise<void> {
   // only in the browser is never replaced by a server copy that lacks it.
   if (ops.some((op) => op.type === 'import')) p.set(KEYS.initialized, '1')
   await p.exec()
+}
+
+export interface WorkoutsBackup {
+  savedAt: number
+  sessions: WorkoutSession[]
+}
+
+/** Keeps a copy of workout sessions before deleting them (replaces the previous copy). */
+export async function saveWorkoutsBackup(sessions: WorkoutSession[]): Promise<void> {
+  await db().set(KEYS.workoutsBackup, { savedAt: Date.now(), sessions } satisfies WorkoutsBackup)
+}
+
+export async function readWorkoutsBackup(): Promise<WorkoutsBackup | null> {
+  return db().get<WorkoutsBackup>(KEYS.workoutsBackup)
+}
+
+export async function clearWorkoutsBackup(): Promise<void> {
+  await db().del(KEYS.workoutsBackup)
 }

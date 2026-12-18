@@ -4,7 +4,7 @@ import { addDays } from '../src/lib/dates.js'
 import { normalize } from '../src/lib/nutrition.js'
 import { dayForDate, exerciseHistory, routineOf, sessionId, weeklyVolume } from '../src/lib/routine.js'
 import type { AppState, Exercise, Op, RoutineDay, WorkoutSession, WorkoutSet } from '../src/types.js'
-import { applyOps, readState } from './db.js'
+import { applyOps, clearWorkoutsBackup, readState, readWorkoutsBackup, saveWorkoutsBackup } from './db.js'
 
 // MCP tools for the Gym section: read and edit the routine, log sets, review training.
 
@@ -378,6 +378,69 @@ export function registerGymTools(server: McpServer, today: () => string) {
       return text(
         `Rutina borrada.${delete_history ? ` También se borraron ${plural(extra.length, 'sesión registrada', 'sesiones registradas')}.` : ' El historial de series se conserva.'}`,
       )
+    },
+  )
+
+  server.registerTool(
+    'delete_workout_history',
+    {
+      description:
+        'Borra series registradas del historial de gimnasio sin tocar la rutina: todo, solo un ejercicio y/o un rango de fechas. Antes guarda una copia en el servidor que se puede recuperar con restore_workout_history (reemplaza la copia anterior). Confirmá con el usuario antes de usarla.',
+      inputSchema: {
+        exercise: z.string().optional().describe('Solo este ejercicio; por defecto todos'),
+        from: dateArg.optional().describe('Desde esta fecha (YYYY-MM-DD), inclusive'),
+        to: dateArg.optional().describe('Hasta esta fecha (YYYY-MM-DD), inclusive'),
+      },
+      annotations: { destructiveHint: true },
+    },
+    async ({ exercise, from, to }) => {
+      const state = await readState()
+      const name = exercise ? findExercise(state, exercise) : undefined
+      if (exercise && !name) return fail(`No encontré "${exercise}" en la rutina ni en el historial.`)
+      const inRange = (w: WorkoutSession) => (!from || w.date >= from) && (!to || w.date <= to)
+      const affected = state.workouts.filter((w) => inRange(w) && (!name || w.exercises[name]))
+      if (!affected.length) return text('No hay series registradas que coincidan; no se borró nada.')
+
+      let sets = 0
+      const ops: Op[] = []
+      for (const w of affected) {
+        if (name) {
+          sets += validSets(w.exercises[name]).length
+          const { [name]: _removed, ...rest } = w.exercises
+          ops.push(Object.keys(rest).length ? { type: 'putWorkout', session: { ...w, exercises: rest } } : { type: 'deleteWorkout', id: w.id })
+        } else {
+          sets += Object.values(w.exercises).reduce((a, s) => a + validSets(s).length, 0)
+          ops.push({ type: 'deleteWorkout', id: w.id })
+        }
+      }
+      await saveWorkoutsBackup(affected)
+      await applyOps(ops)
+      const scope = [name && `de ${name}`, from && `desde ${from}`, to && `hasta ${to}`].filter(Boolean).join(' ')
+      return text(
+        `Borradas ${plural(sets, 'serie', 'series')}${scope ? ` ${scope}` : ''} (${plural(affected.length, 'sesión afectada', 'sesiones afectadas')}). ` +
+          'La rutina no cambió. Guardé una copia: se puede recuperar con restore_workout_history.',
+      )
+    },
+  )
+
+  server.registerTool(
+    'restore_workout_history',
+    {
+      description:
+        'Recupera las sesiones de gimnasio que borró delete_workout_history por última vez (vuelven tal como estaban; si una sesión se volvió a registrar después, la copia la reemplaza). Con discard en true descarta la copia sin restaurar.',
+      inputSchema: { discard: z.boolean().default(false).describe('Descartar la copia en vez de restaurarla') },
+    },
+    async ({ discard }) => {
+      const backup = await readWorkoutsBackup()
+      if (!backup?.sessions.length) return text('No hay ninguna copia del historial para recuperar.')
+      const when = new Intl.DateTimeFormat('es-AR', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(backup.savedAt)
+      if (discard) {
+        await clearWorkoutsBackup()
+        return text(`Descarté la copia del ${when} (${plural(backup.sessions.length, 'sesión', 'sesiones')}).`)
+      }
+      await applyOps(backup.sessions.map((session) => ({ type: 'putWorkout' as const, session })))
+      await clearWorkoutsBackup()
+      return text(`Recuperé ${plural(backup.sessions.length, 'sesión', 'sesiones')} borradas el ${when}.`)
     },
   )
 
