@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { addDays } from '../src/lib/dates.js'
 import { normalize } from '../src/lib/nutrition.js'
-import { dayForDate, exerciseHistory, formatRest, restSeconds, routineOf, sessionId, weeklyVolume } from '../src/lib/routine.js'
+import { dayForDate, exerciseHistory, formatRest, restSeconds, routineOf, sessionId, setText, setVolume, weeklyVolume } from '../src/lib/routine.js'
 import type { AppState, Exercise, Op, RoutineDay, WorkoutSession, WorkoutSet } from '../src/types.js'
 import { applyOps, clearWorkoutsBackup, readState, readWorkoutsBackup, saveWorkoutsBackup } from './db.js'
 
@@ -101,9 +101,9 @@ function sessionSummary(state: AppState, session: WorkoutSession): string {
     const sets = validSets(session.exercises[name])
     planned += ex?.s ?? 0
     done += sets.length
-    moved += sets.reduce((a, s) => a + s.kg * s.reps, 0)
+    moved += sets.reduce((a, s) => a + setVolume(s), 0)
     const plan = ex ? ` [${ex.s} × ${ex.r}]` : ' [fuera de la rutina]'
-    lines.push(`- ${name}${plan}: ${sets.length ? sets.map((s) => `${s.kg}×${s.reps}`).join(', ') : 'sin registrar'}`)
+    lines.push(`- ${name}${plan}: ${sets.length ? sets.map(setText).join(', ') : 'sin registrar'}`)
   }
   lines.push(`Total: ${done} de ${planned} series, ${Math.round(moved).toLocaleString('es-AR')} kg movidos.`)
   return lines.join('\n')
@@ -115,14 +115,14 @@ function exerciseReport(state: AppState, name: string, from: string, to: string)
     .map((w) => {
       const sets = validSets(w.exercises[name])
       const best = sets.reduce((a, b) => (e1rm(b) > e1rm(a) ? b : a))
-      return { date: w.date, sets, best, e1rm: e1rm(best), volume: sets.reduce((a, s) => a + s.kg * s.reps, 0) }
+      return { date: w.date, sets, best, e1rm: e1rm(best), volume: sets.reduce((a, s) => a + setVolume(s), 0) }
     })
     .sort((a, b) => a.date.localeCompare(b.date))
   const inRange = all.filter((x) => x.date >= from && x.date <= to)
   if (!all.length) return `${name}: todavía no hay series registradas.`
   const lines = [`${name}, del ${from} al ${to}: ${inRange.length} sesiones (${all.length} en total).`, '']
   for (const x of inRange) {
-    lines.push(`${x.date}: ${x.sets.map((s) => `${s.kg}×${s.reps}`).join(', ')} · mejor ${x.best.kg}×${x.best.reps} · 1RM est. ${r1(x.e1rm)} kg · volumen ${Math.round(x.volume)} kg`)
+    lines.push(`${x.date}: ${x.sets.map(setText).join(', ')} · mejor ${x.best.kg}×${x.best.reps} · 1RM est. ${r1(x.e1rm)} kg · volumen ${Math.round(x.volume)} kg`)
   }
   const pr = all.reduce((a, b) => (b.e1rm > a.e1rm ? b : a))
   lines.push('', `Récord (1RM estimado): ${r1(pr.e1rm)} kg con ${pr.best.kg}×${pr.best.reps} el ${pr.date}.`)
@@ -153,7 +153,7 @@ function trainingReport(state: AppState, from: string, to: string): string {
     const day = findDay(routine, s.day)
     const planned = day?.exercises.reduce((a, e) => a + e.s, 0) ?? 0
     const done = Object.values(s.exercises).reduce((a, sets) => a + validSets(sets).length, 0)
-    const moved = Object.values(s.exercises).reduce((a, sets) => a + validSets(sets).reduce((b, x) => b + x.kg * x.reps, 0), 0)
+    const moved = Object.values(s.exercises).reduce((a, sets) => a + validSets(sets).reduce((b, x) => b + setVolume(x), 0), 0)
     lines.push(`${s.date} ${s.day}: ${planned ? `${done} de ${planned} series` : plural(done, 'serie', 'series')}, ${Math.round(moved).toLocaleString('es-AR')} kg movidos`)
   }
 
@@ -571,10 +571,21 @@ export function registerGymTools(server: McpServer, today: () => string) {
     'log_workout_sets',
     {
       description:
-        'Registra las series (kg × reps) de un ejercicio en una sesión. Por defecto reemplaza las series de ese ejercicio en esa fecha; con append las agrega. Para ejercicios con peso corporal usá kg 0.',
+        'Registra las series (kg × reps) de un ejercicio en una sesión. Un drop set va dentro de la serie que lo precede (drops), no como serie aparte. Por defecto reemplaza las series de ese ejercicio en esa fecha; con append las agrega. Para ejercicios con peso corporal usá kg 0.',
       inputSchema: {
         exercise: z.string().describe('Nombre del ejercicio (como en la rutina)'),
-        sets: z.array(z.object({ kg: z.number().min(0), reps: z.number().int().min(1) })).min(1),
+        sets: z
+          .array(
+            z.object({
+              kg: z.number().min(0),
+              reps: z.number().int().min(1),
+              drops: z
+                .array(z.object({ kg: z.number().min(0), reps: z.number().int().min(1) }))
+                .optional()
+                .describe('Drop sets hechos justo después de esta serie, con menos peso'),
+            }),
+          )
+          .min(1),
         date: dateArg.optional().describe('Por defecto hoy'),
         day: z.string().optional().describe('Día de la rutina; por defecto el que corresponde a la fecha o el que tiene ese ejercicio'),
         append: z.boolean().default(false),
@@ -607,14 +618,18 @@ export function registerGymTools(server: McpServer, today: () => string) {
       }
       const id = sessionId(date, dayName)
       const session: WorkoutSession = structuredClone(state.workouts.find((w) => w.id === id) ?? { id, date, day: dayName, exercises: {} })
-      const sets = a.sets.map((s) => ({ kg: r1(s.kg), reps: s.reps }))
+      const sets = a.sets.map((s) => ({
+        kg: r1(s.kg),
+        reps: s.reps,
+        ...(s.drops?.length ? { drops: s.drops.map((d) => ({ kg: r1(d.kg), reps: d.reps })) } : {}),
+      }))
       session.exercises[name] = a.append ? [...validSets(session.exercises[name]), ...sets] : sets
       await applyOps([{ type: 'putWorkout', session }])
 
       const previous = exerciseHistory(state, name).filter((h) => h.date < date).at(-1)
       const best = sets.reduce((x, y) => (y.kg > x.kg ? y : x))
       const cmp = previous ? ` Mejor serie anterior: ${previous.kg}×${previous.reps} (${previous.date}); hoy ${best.kg}×${best.reps} (${best.kg - previous.kg >= 0 ? '+' : ''}${r1(best.kg - previous.kg)} kg).` : ' Primera vez que se registra.'
-      return text(`Registrado ${name} el ${date} (${dayName}): ${session.exercises[name].map((s) => `${s!.kg}×${s!.reps}`).join(', ')}.${cmp}\n\n${sessionSummary(state, session)}`)
+      return text(`Registrado ${name} el ${date} (${dayName}): ${session.exercises[name].map((s) => setText(s!)).join(', ')}.${cmp}\n\n${sessionSummary(state, session)}`)
     },
   )
 

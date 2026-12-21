@@ -10,6 +10,8 @@ import {
   exerciseHistory,
   formatRest,
   restSeconds,
+  setText,
+  setVolume,
   routineOf,
   sessionId,
   weeklyVolume,
@@ -19,8 +21,8 @@ import { actions, useStore } from '../lib/store'
 import { openTiktokApp, tiktokSearchUrl } from '../lib/tiktok'
 import { restTimer, useRestTimer, useRestTimerState } from '../lib/restTimer'
 import { useKeepScreenOnPref, useWakeLock, wakeLockSupported } from '../lib/wakeLock'
-import { CheckIcon, CloseIcon, CopyIcon, PauseIcon, PlayIcon, SunIcon, TimerIcon } from '../components/Icons'
-import type { AppState, WorkoutSession } from '../types'
+import { CheckIcon, CloseIcon, CopyIcon, DropIcon, PauseIcon, PlayIcon, SunIcon, TimerIcon } from '../components/Icons'
+import type { AppState, WorkoutSession, WorkoutSet } from '../types'
 
 type View = 'train' | 'progress'
 
@@ -73,7 +75,7 @@ function TrainView() {
     for (const set of session?.exercises[ex.n] ?? []) {
       if (set && set.reps > 0) {
         done++
-        moved += set.kg * set.reps
+        moved += setVolume(set)
       }
     }
   }
@@ -84,7 +86,18 @@ function TrainView() {
     const sets = [...(current.exercises[ex.n] ?? [])]
     while (sets.length <= i) sets.push(null)
     const value = field === 'kg' ? parseFloat(raw.replace(',', '.')) || 0 : parseInt(raw, 10) || 0
-    sets[i] = { kg: sets[i]?.kg ?? 0, reps: sets[i]?.reps ?? 0, [field]: value }
+    sets[i] = { kg: 0, reps: 0, ...sets[i], [field]: value }
+    actions.saveWorkout({ ...current, exercises: { ...current.exercises, [ex.n]: sets } })
+  }
+
+  /** Changes the drop sets of set i (adds, edits or removes one). */
+  function updateDrops(ex: Exercise, i: number, change: (drops: { kg: number; reps: number }[]) => { kg: number; reps: number }[]) {
+    const current = actions.getWorkout(id) ?? { id, date, day, exercises: {} }
+    const sets = [...(current.exercises[ex.n] ?? [])]
+    while (sets.length <= i) sets.push(null)
+    const set = { kg: 0, reps: 0, ...sets[i] }
+    const drops = change([...(set.drops ?? [])])
+    sets[i] = drops.length ? { ...set, drops } : { kg: set.kg, reps: set.reps }
     actions.saveWorkout({ ...current, exercises: { ...current.exercises, [ex.n]: sets } })
   }
 
@@ -131,6 +144,19 @@ function TrainView() {
             state={state}
             date={date}
             onSet={(i, field, raw) => updateSet(ex, i, field, raw)}
+            onAddDrop={(i) => updateDrops(ex, i, (d) => [...d, { kg: 0, reps: 0 }])}
+            onDrop={(i, j, field, raw) =>
+              updateDrops(ex, i, (d) => {
+                const value = field === 'kg' ? parseFloat(raw.replace(',', '.')) || 0 : parseInt(raw, 10) || 0
+                d[j] = { ...d[j], [field]: value }
+                return d
+              })
+            }
+            onRemoveDrop={(i, j) => {
+              updateDrops(ex, i, (d) => d.filter((_, k) => k !== j))
+              // Drop rows are uncontrolled: remount so the remaining ones show their own values.
+              setResets((n) => n + 1)
+            }}
             onShowProgress={() => setProgressOf(ex.n)}
           />
         ))}
@@ -291,14 +317,14 @@ function workoutSummaryText(state: AppState, session: WorkoutSession, exercises:
   let done = 0
   let moved = 0
   for (const name of names) {
-    const sets = (session.exercises[name] ?? []).filter((s): s is { kg: number; reps: number } => !!s && s.reps > 0)
+    const sets = (session.exercises[name] ?? []).filter((s): s is WorkoutSet => !!s && s.reps > 0)
     if (!sets.length) {
       skipped.push(name)
       continue
     }
     done += sets.length
-    moved += sets.reduce((a, s) => a + s.kg * s.reps, 0)
-    const shown = sets.map((s) => (s.kg > 0 ? `${kgText(s.kg)}×${s.reps}` : `${s.reps} reps`)).join(', ')
+    moved += sets.reduce((a, s) => a + setVolume(s), 0)
+    const shown = sets.map(setText).join(', ')
     const previous = exerciseHistory(state, name)
       .filter((h) => h.date < date)
       .at(-1)
@@ -412,6 +438,9 @@ function ExerciseBlock({
   state,
   date,
   onSet,
+  onAddDrop,
+  onDrop,
+  onRemoveDrop,
   onShowProgress,
 }: {
   ex: Exercise
@@ -419,6 +448,9 @@ function ExerciseBlock({
   state: AppState
   date: string
   onSet: (i: number, field: 'kg' | 'reps', raw: string) => void
+  onAddDrop: (i: number) => void
+  onDrop: (i: number, j: number, field: 'kg' | 'reps', raw: string) => void
+  onRemoveDrop: (i: number, j: number) => void
   onShowProgress: () => void
 }) {
   const sets = session?.exercises[ex.n] ?? []
@@ -503,8 +535,14 @@ function ExerciseBlock({
       <div className="sets">
         {Array.from({ length: ex.s }, (_, i) => {
           const cur = sets[i]
+          const startRest = (v: string) => {
+            if (parseInt(v, 10) > 0 && date === todayISO()) restTimer.start(ex.n, rest.seconds)
+          }
+          // A drop usually takes off 20–30%: suggest 75% of the previous weight, rounded to 2.5 kg.
+          const dropHint = (kg: number) => (kg > 0 ? `≈ ${kgText(Math.max(2.5, Math.round((kg * 0.75) / 2.5) * 2.5))}` : 'peso')
           return (
-            <div key={i} className={`set${cur && cur.reps > 0 ? ' filled' : ''}`}>
+            <div key={i} className="set-group">
+            <div className={`set${cur && cur.reps > 0 ? ' filled' : ''}`}>
               <span className="set-n">{i + 1}</span>
               <SetField
                 defaultValue={cur?.kg}
@@ -519,10 +557,39 @@ function ExerciseBlock({
                 label={`${ex.n}, serie ${i + 1}, repeticiones`}
                 onChange={(v) => onSet(i, 'reps', v)}
                 // Finishing a set today (typing its reps and leaving the field) starts the rest.
-                onCommit={(v) => {
-                  if (parseInt(v, 10) > 0 && date === todayISO()) restTimer.start(ex.n, rest.seconds)
-                }}
+                onCommit={startRest}
               />
+              <button className="drop-add" onClick={() => onAddDrop(i)} aria-label={`Sumar drop set a la serie ${i + 1} de ${ex.n}`}>
+                <DropIcon />
+                <span>Drop</span>
+              </button>
+            </div>
+            {(cur?.drops ?? []).map((d, j) => (
+              <div key={j} className={`set drop${d.reps > 0 ? ' filled' : ''}`}>
+                <span className="set-n" aria-hidden>
+                  ↳
+                </span>
+                <SetField
+                  defaultValue={d.kg}
+                  unit="kg"
+                  label={`${ex.n}, serie ${i + 1}, drop ${j + 1}, peso`}
+                  placeholder={dropHint(j ? (cur?.drops?.[j - 1]?.kg ?? 0) : (cur?.kg ?? 0))}
+                  decimal
+                  onChange={(v) => onDrop(i, j, 'kg', v)}
+                />
+                <SetField
+                  defaultValue={d.reps}
+                  unit="reps"
+                  label={`${ex.n}, serie ${i + 1}, drop ${j + 1}, repeticiones`}
+                  onChange={(v) => onDrop(i, j, 'reps', v)}
+                  // The drop ends the set: its reps start the rest too.
+                  onCommit={startRest}
+                />
+                <button className="drop-remove" onClick={() => onRemoveDrop(i, j)} aria-label={`Quitar drop ${j + 1} de la serie ${i + 1}`}>
+                  <CloseIcon />
+                </button>
+              </div>
+            ))}
             </div>
           )
         })}
@@ -537,12 +604,14 @@ function SetField({
   unit,
   label,
   decimal,
+  placeholder,
   onChange,
   onCommit,
 }: {
   defaultValue?: number
   unit: string
   label: string
+  placeholder?: string
   decimal?: boolean
   onChange: (raw: string) => void
   /** Called on leaving the field, only if its value changed while focused. */
@@ -556,7 +625,7 @@ function SetField({
         inputMode={decimal ? 'decimal' : 'numeric'}
         step={decimal ? '0.5' : '1'}
         min={0}
-        placeholder={decimal ? 'peso' : 'reps'}
+        placeholder={placeholder ?? (decimal ? 'peso' : 'reps')}
         defaultValue={defaultValue ? defaultValue : ''}
         aria-label={label}
         onChange={(e) => onChange(e.target.value)}

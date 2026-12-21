@@ -1864,3 +1864,64 @@ h3 {
 .btn.danger {
   color: #fff;
 }
+
+/* --- Drop sets: a button per set and indented rows under it --- */
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.set {
+  grid-template-columns: 22px 1fr 1fr 40px;
+}
+.drop-add,
+.drop-remove {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: var(--chip);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+}
+.drop-add:active,
+.drop-remove:active {
+  transform: scale(0.95);
+}
+.drop-remove {
+  background: none;
+  color: var(--muted);
+}
+.set.drop .set-n {
+  color: var(--muted);
+  text-align: center;
+}
+.set.drop input {
+  font-size: 1rem;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+/* The drop button names itself: icon plus a short label. */
+.set {
+  grid-template-columns: 22px 1fr 1fr 50px;
+}
+.drop-add {
+  width: 50px;
+  height: 46px;
+  gap: 0;
+  align-content: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.drop-add svg {
+  width: 16px;
+  height: 16px;
+}
+.drop-remove {
+  justify-self: center;
+}

@@ -119,3 +119,13 @@ export function CheckIcon() {
     </svg>
   )
 }
+
+/** A step down: adds a drop set (less weight, right after the set). */
+export function DropIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" {...stroke} aria-hidden>
+      <path d="M4 6h6v6h6v6" />
+      <path d="m13 15 3 3 3-3" />
+    </svg>
+  )
+}

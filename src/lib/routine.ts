@@ -132,3 +132,16 @@ export function formatRest(seconds: number): string {
   const s = Math.max(0, Math.round(seconds))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
+
+/** Kilos moved in a set, including its drop sets. */
+export function setVolume(s: { kg: number; reps: number; drops?: { kg: number; reps: number }[] }): number {
+  return s.kg * s.reps + (s.drops ?? []).reduce((a, d) => a + d.kg * d.reps, 0)
+}
+
+/** "92,5×8" plus its drops: "92,5×8 (drop 70×6, 50×5)"; bodyweight shows "10 reps". */
+export function setText(s: { kg: number; reps: number; drops?: { kg: number; reps: number }[] }): string {
+  const one = (x: { kg: number; reps: number }) =>
+    x.kg > 0 ? `${x.kg.toLocaleString('es-AR', { maximumFractionDigits: 1 })}×${x.reps}` : `${x.reps} reps`
+  const drops = (s.drops ?? []).filter((d) => d.reps > 0)
+  return one(s) + (drops.length ? ` (drop ${drops.map(one).join(', ')})` : '')
+}

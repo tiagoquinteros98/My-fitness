@@ -85,6 +85,8 @@ export interface RoutineDay {
 export interface WorkoutSet {
   kg: number
   reps: number
+  /** Drop sets done right after this set, with less weight. Part of the set, not extra sets. */
+  drops?: { kg: number; reps: number }[]
 }
 
 /** One routine day trained on one date. Sets are by exercise name, in order (gaps are null). */
