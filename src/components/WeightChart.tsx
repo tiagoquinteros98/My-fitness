@@ -5,6 +5,7 @@ interface Props {
   data: WeightEntry[]
   goal?: number
   label?: string
+  unit?: string
   /** Line color (CSS color); defaults to the text color. */
   color?: string
   /** Draw each reading faint and the 7-day average as the line (body weight). */
@@ -15,7 +16,7 @@ const W = 340
 const H = 180
 const PAD = { top: 12, right: 12, bottom: 24, left: 36 }
 
-export default function WeightChart({ data, goal, label = 'Evolución del peso', color, trend = false }: Props) {
+export default function WeightChart({ data, goal, label = 'Evolución del peso', unit = 'kg', color, trend = false }: Props) {
   const points = data.slice(-30)
   const values = points.map((p) => p.kg).concat(goal ? [goal] : [])
   let min = Math.min(...values)
@@ -66,7 +67,7 @@ export default function WeightChart({ data, goal, label = 'Evolución del peso',
       {points.map((p, i) => (
         <circle key={p.id} cx={x(i)} cy={y(p.kg)} r={trend ? 2.5 : 3.5} className={trend ? 'dot raw' : 'dot'}>
           <title>
-            {formatDate(p.date)}: {p.kg} kg
+            {formatDate(p.date)}: {p.kg} {unit}
           </title>
         </circle>
       ))}

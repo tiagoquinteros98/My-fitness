@@ -79,23 +79,21 @@ export interface BestSet {
   sets: number
 }
 
+/** The heaviest set; with the same weight, the one with more reps. */
+export function bestSet<T extends { kg: number; reps: number }>(sets: T[]): T | undefined {
+  return sets.length ? sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a)) : undefined
+}
+
 /** Best set (heaviest) of every session where the exercise was logged, oldest first. */
 export function exerciseHistory(state: AppState, name: string): BestSet[] {
   const out: BestSet[] = []
   for (const session of state.workouts) {
     const sets = (session.exercises[name] ?? []).filter((x): x is { kg: number; reps: number } => !!x && x.kg > 0 && x.reps > 0)
-    if (!sets.length) continue
-    const top = sets.reduce((a, b) => (b.kg > a.kg ? b : a))
+    const top = bestSet(sets)
+    if (!top) continue
     out.push({ date: session.date, kg: top.kg, reps: top.reps, sets: sets.length })
   }
   return out.sort((a, b) => a.date.localeCompare(b.date))
-}
-
-/** Exercises in the routine plus any with logged history, so removed ones stay reviewable. */
-export function allExerciseNames(state: AppState): string[] {
-  const names = routineOf(state).flatMap((d) => d.exercises.map((e) => e.n))
-  for (const w of state.workouts) names.push(...Object.keys(w.exercises))
-  return [...new Set(names)]
 }
 
 /** Direct sets per week by muscle group across the routine, with the 10–20 sets guideline. */

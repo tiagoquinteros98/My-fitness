@@ -1,12 +1,9 @@
 import { useRef, useState } from 'react'
-import AllProgressChart, { type ProgressSeries } from '../components/AllProgressChart'
 import ExerciseProgressSheet from '../components/ExerciseProgressSheet'
+import SessionProgress from '../components/SessionProgress'
 import { formatDate, todayISO } from '../lib/dates'
-import { familyColor, familyIndex, GROUP_FAMILIES, groupOfExercise } from '../lib/muscleGroups'
 import {
-  allExerciseNames,
   dayForDate,
-  estimated1RM,
   exerciseHistory,
   formatRest,
   restSeconds,
@@ -639,32 +636,12 @@ function SetField({
   )
 }
 
-// --- Progress per exercise ---
+// --- Progress per session ---
 
 function ProgressView() {
-  const state = useStore()
-  const [highlight, setHighlight] = useState<number | null>(null)
   const [progressOf, setProgressOf] = useState<string | null>(null)
   const [importMsg, setImportMsg] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-
-  // One series per exercise with history, indexed to its first session's estimated 1RM.
-  const series: (ProgressSeries & { last: { kg: number; reps: number } })[] = allExerciseNames(state).flatMap((name) => {
-    const history = exerciseHistory(state, name)
-    if (!history.length) return []
-    const base = estimated1RM(history[0])
-    return [
-      {
-        name,
-        family: familyIndex(groupOfExercise(state, name)),
-        points: history.map((h) => ({ date: h.date, kg: h.kg, reps: h.reps, pct: (estimated1RM(h) / base - 1) * 100 })),
-        last: history.at(-1)!,
-      },
-    ]
-  })
-  const byFamily = GROUP_FAMILIES.map((f, i) => ({ ...f, i, items: series.filter((s) => s.family === i) })).filter(
-    (f) => f.items.length && (highlight === null || highlight === f.i),
-  )
 
   async function importFile(file: File) {
     try {
@@ -677,44 +654,7 @@ function ProgressView() {
 
   return (
     <>
-      <section className="card">
-        <h3>Progreso de todos los ejercicios</h3>
-        {series.length ? (
-          <>
-            <AllProgressChart series={series} highlight={highlight} onHighlight={setHighlight} />
-            <p className="muted small">
-              Cambio del 1RM estimado (con la mejor serie de cada sesión) respecto de la primera vez que registraste cada
-              ejercicio, así todos entran en la misma escala. Tocá un grupo para resaltarlo.
-            </p>
-          </>
-        ) : (
-          <p className="muted small">Cuando registres series en Entrenamiento, acá vas a ver el progreso de cada ejercicio.</p>
-        )}
-      </section>
-
-      {byFamily.map((f) => (
-        <section key={f.label} className="card progress-group">
-          <h4 className="group-chip">
-            <i style={{ background: familyColor(f.i) }} />
-            {f.label}
-          </h4>
-          {f.items.map((s) => {
-            const pct = Math.round(s.points.at(-1)!.pct * 10) / 10
-            return (
-              <button key={s.name} className="progress-row" onClick={() => setProgressOf(s.name)}>
-                <span className="entry-name">{s.name}</span>
-                <small>
-                  {s.last.kg} kg × {s.last.reps} · {s.points.length === 1 ? '1 sesión' : `${s.points.length} sesiones`}
-                </small>
-                <b>{s.points.length > 1 ? `${pct > 0 ? '+' : ''}${pct}%` : '—'}</b>
-                <span className="chevron" aria-hidden>
-                  ›
-                </span>
-              </button>
-            )
-          })}
-        </section>
-      ))}
+      <SessionProgress onExercise={setProgressOf} />
 
       {progressOf && <ExerciseProgressSheet name={progressOf} onClose={() => setProgressOf(null)} />}
 
